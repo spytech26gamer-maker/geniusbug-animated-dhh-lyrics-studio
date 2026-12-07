@@ -1,0 +1,36 @@
+{
+  "name": "geniusbug-animated-dhh-lyrics-studio",
+  "version": "2.0.2",
+  "description": "DHH lyric video studio with Gemini timing, Dinoctor production and strict visual QA",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist:mac": "electron-builder --mac --arm64"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2"
+  },
+  "devDependencies": {
+    "electron": "^34.5.8",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.geniusbug.lyricsstudio",
+    "productName": "Genius Bug Lyrics Studio",
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "mac": {
+      "category": "public.app-category.video",
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "identity": null
+    },
+    "directories": {
+      "output": "release"
+    }
+  }
+}

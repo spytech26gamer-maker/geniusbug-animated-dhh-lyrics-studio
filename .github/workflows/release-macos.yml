@@ -1,0 +1,77 @@
+name: Build and publish Genius Bug Studio
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    runs-on: macos-14
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Check source syntax
+        run: |
+          node --check src/main.js
+          node --check src/preload.js
+          node --check src/renderer.js
+
+      - name: Build unsigned Apple Silicon app and DMG
+        run: npm run dist:mac
+
+      - name: Create verified in-app update package
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          if [[ "${GITHUB_REF_TYPE:-tag}" == "tag" && "$VERSION" != "$TAG_VERSION" ]]; then
+            echo "Tag version $TAG_VERSION does not match package.json $VERSION" >&2
+            exit 1
+          fi
+          ASAR_PATH="$(find release -path '*/Contents/Resources/app.asar' -type f -print -quit)"
+          if [[ -z "$ASAR_PATH" ]]; then
+            echo "Could not find app.asar in the electron-builder output" >&2
+            exit 1
+          fi
+          mkdir -p release/update-payload
+          cp "$ASAR_PATH" release/update-payload/app.asar
+          (cd release/update-payload && /usr/bin/zip -q ../geniusbug-app-update.zip app.asar)
+          SHA256="$(shasum -a 256 release/geniusbug-app-update.zip | awk '{print $1}')"
+          cat > release/latest.json <<EOF
+          {
+            "version": "$VERSION",
+            "asset": "geniusbug-app-update.zip",
+            "sha256": "$SHA256",
+            "notes": "Genius Bug Lyrics Studio $VERSION"
+          }
+          EOF
+          echo "Built update package for $VERSION; SHA-256: $SHA256"
+          ls -lah release
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Genius Bug Lyrics Studio ${{ github.ref_name }}
+          generate_release_notes: true
+          files: |
+            release/*.dmg
+            release/*.zip
+            release/latest.json
