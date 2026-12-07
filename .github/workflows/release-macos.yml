@@ -34,7 +34,7 @@ jobs:
           node --check src/renderer.js
 
       - name: Build unsigned Apple Silicon app and DMG
-        run: npm run dist:mac
+        run: npm run dist:mac -- --publish never
 
       - name: Create verified in-app update package
         id: release_meta
