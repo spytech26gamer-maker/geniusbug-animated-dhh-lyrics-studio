@@ -11,7 +11,8 @@ permissions:
 
 jobs:
   build-macos:
-    runs-on: macos-14
+    # macos-14 was retired by GitHub on 2026-11-02; use a supported image.
+    runs-on: macos-15
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: "false"
     steps:
@@ -36,12 +37,13 @@ jobs:
         run: npm run dist:mac
 
       - name: Create verified in-app update package
+        id: release_meta
         shell: bash
         run: |
           set -euo pipefail
           VERSION="$(node -p "require('./package.json').version")"
           TAG_VERSION="${GITHUB_REF_NAME#v}"
-          if [[ "${GITHUB_REF_TYPE:-tag}" == "tag" && "$VERSION" != "$TAG_VERSION" ]]; then
+          if [[ "${GITHUB_REF_TYPE:-branch}" == "tag" && "$VERSION" != "$TAG_VERSION" ]]; then
             echo "Tag version $TAG_VERSION does not match package.json $VERSION" >&2
             exit 1
           fi
@@ -62,14 +64,16 @@ jobs:
             "notes": "Genius Bug Lyrics Studio $VERSION"
           }
           EOF
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "Built update package for $VERSION; SHA-256: $SHA256"
           ls -lah release
 
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
-          name: Genius Bug Lyrics Studio ${{ github.ref_name }}
+          tag_name: v${{ steps.release_meta.outputs.version }}
+          name: Genius Bug Lyrics Studio v${{ steps.release_meta.outputs.version }}
           generate_release_notes: true
           files: |
             release/*.dmg
