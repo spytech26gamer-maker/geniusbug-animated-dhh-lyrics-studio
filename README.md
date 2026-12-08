@@ -103,3 +103,10 @@ The script uses GitHub CLI browser login (no PAT pasted into chat), pushes the `
 - The updater refuses to modify the app if the installed bundle's Resources directory is not writable. Keep the app in `~/Applications` to avoid admin prompts.
 - The updater changes only `app.asar`. Future updates that add native Node modules, change Electron itself, or require different native binaries will need a full DMG reinstall rather than an app.asar-only update.
 - Keep your GitHub account secure and review public source before publishing. No API keys or project media should be committed.
+
+## V2.0.3 updates
+- Gemini word timing parser now traverses nested Interactions API steps, content and annotations. This fixes the previous parser's failure to visit object-valued content nodes. Offsets such as "0.4s" are parsed as seconds.
+- Pixabay: official video API search, visible creator/source attribution, local clip downloads and 24-hour query caching.
+- Mixkit: official catalogue category shortcuts. Download selected clips manually from Mixkit and import them; the app does not scrape or bulk-download its site.
+- For monetized music videos, verify that each Mixkit asset is under the Free License. Restricted License is for personal, non-commercial projects.
+- Gemini word-level timestamping is experimental and may reduce transcription accuracy. Review Hinglish lyrics and flagged words manually before approval.
