@@ -1,4 +1,4 @@
-# Genius Bug Animated DHH Lyrics Studio V2.0.1
+# Genius Bug Animated DHH Lyrics Studio V2.0.3
 
 ## What's included
 - Multi-stage desktop workspace: import/sync, storyboard, footage, Dinoctor production, quality gate, settings.
@@ -7,7 +7,7 @@
 - Exact lyric lock. User-provided lyric text is the source of truth.
 - Gemini 3.5 Transcribe word-level `word_info` annotation parser and source-token alignment.
 - Line-by-line storyboard with lyric-responsive art direction.
-- Local stock footage library and Pexels video search/download with creator credit.
+- Local stock footage library with Pixabay video search/download, creator/source attribution and 24-hour search caching; Mixkit official category browsing with manual download/import.
 - Official Dinoctor MCP bridge: create vertical project, apply exact lyric-line text plus an oversized word timed to the vocal, choose place/light presets, camera moves, transitions, selected video backgrounds and attach the original track with Dinoctor's `music` tool; then start draft render.
 - Fail-fast quality gate: lyric integrity, exact word-sync coverage, scene coverage, visual variety, Dinoctor build, video footage, no-avatar rule, MP4 stream integrity and Gemini frame-based visual audit.
 - Final render blocked until all automated quality checks pass.
@@ -19,7 +19,7 @@
 - Dinoctor desktop app installed and updated.
 - FFmpeg/ffprobe: `brew install ffmpeg`.
 - Gemini API key for word timing and visual QC.
-- Existing Pexels API key for in-app stock search. Local footage import works without Pexels.
+- Pixabay API key for in-app video search (see https://pixabay.com/api/docs/). Results are cached for 24 hours and contributors are credited. Mixkit browsing requires no key; download selected clips from its official pages and import them. For monetized music videos, use Mixkit Free License items only.
 
 ## Run
 ```bash
@@ -37,7 +37,7 @@ Verify `node_modules/electron/dist/Electron.app` exists before `npm start`.
 1. Import song and exact lyrics; lock the lyrics.
 2. Use Gemini Transcribe to request word-level timestamps; approve only after exact token-match threshold passes.
 3. Build and edit the storyboard.
-4. Import local footage or search Pexels with an existing key.
+4. Import local footage, search Pixabay with an API key, or browse Mixkit and import selected clips.
 5. Connect Dinoctor, then build a vertical project. A confirmation is required because the open Dinoctor project may be replaced.
 6. The studio directs shots with animated lyric text, camera moves, transitions, footage backgrounds and the original music.
 7. Run the fail-fast quality gate. A failed check blocks final render.
@@ -48,7 +48,7 @@ Verify `node_modules/electron/dist/Electron.app` exists before `npm start`.
 - Gemini audio recognition can mishear Hinglish, slang, ad-libs and overlapping vocals. The app aligns recognized tokens to your supplied lyrics and flags non-matches; review them.
 - The visual discriminator samples frames and checks readability, visual variety and visible stillness. It is an AI assistant to QC, not an infallible human director; watch the full draft.
 - Dinoctor must be separately installed. No paid image-generation credits are spent automatically.
-- Pexels search requires an existing API key. If new API key issuance is paused, import local clips.
+- Pixabay search requires a free API key. Mixkit category browsing requires no API key and uses manual downloads.
 - The app is an early V2 production prototype, not a polished commercial nonlinear editor.
 - Auto-updates require signed/notarized macOS builds and real published GitHub Releases.
 
@@ -110,3 +110,10 @@ The script uses GitHub CLI browser login (no PAT pasted into chat), pushes the `
 - Mixkit: official catalogue category shortcuts. Download selected clips manually from Mixkit and import them; the app does not scrape or bulk-download its site.
 - For monetized music videos, verify that each Mixkit asset is under the Free License. Restricted License is for personal, non-commercial projects.
 - Gemini word-level timestamping is experimental and may reduce transcription accuracy. Review Hinglish lyrics and flagged words manually before approval.
+
+
+## V2.0.3 release notes
+- Gemini word-level sync: automatic language detection is enabled and the request asks for word timestamps plus speaker annotations in VERBATIM mode. The parser walks nested Interactions API step/content/annotation objects and parses offsets such as "0.4s". If Gemini returns no usable word_info annotations, the app reports diagnostics rather than fabricating timings.
+- Pixabay: search the official video API in Footage & Assets, see contributor/source attribution, and download selected clips directly into the project media bin. Identical searches are cached locally for 24 hours as required by the API policy.
+- Mixkit: open official categories for all videos, vertical, city, night, fire, space, party and music. Download selected video clips from Mixkit and import them into Studio; the app does not scrape Mixkit.
+- Licence reminder: Mixkit Stock Video Free License permits YouTube/music videos and commercial projects. Restricted License is for personal, non-commercial projects only. Check the licence shown for every asset.
