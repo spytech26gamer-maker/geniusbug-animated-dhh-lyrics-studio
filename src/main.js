@@ -127,64 +127,6 @@ async function uploadGeminiFile(p,key){
  if(file.state&&file.state!=="ACTIVE")throw new Error("Gemini audio file is still processing. Try the timestamp pass again in a moment.");
  return file;
 }
-function parseGeminiTimestamp(value){
- if(typeof value==="number")return value;
- if(value&&typeof value==="object"&&value.seconds!=null){
-  return Number(value.seconds)+Number(value.nanos||0)/1e9;
- }
- const s=String(value??"").trim();
- if(!s)return NaN;
- const seconds=s.match(/^(\d+(?:\.\d+)?)s$/i);
- if(seconds)return Number(seconds[1]);
- if(/^\d+(?:\.\d+)?$/.test(s))return Number(s);
- const clock=s.match(/^(\d{1,2}):([0-5]\d)(?::([0-5]\d))?(?:\.(\d+))?$/);
- if(clock){
-  const h=Number(clock[1]),min=Number(clock[2]),sec=Number(clock[3]||0);
-  const frac=clock[4]?Number("0."+clock[4]):0;
-  return clock[3]!=null?h*3600+min*60+sec+frac:min*60+sec+frac;
- }
- return NaN;
-}
-function readGeminiWords(interaction){
- const words=[],seen=new Set();
- const add=(item)=>{
-  if(!item||typeof item!=="object")return;
-  const text=item.text??item.word??item.token;
-  const rawStart=item.start_offset??item.startOffset??item.start_time??item.startTime??item.start;
-  const rawEnd=item.end_offset??item.endOffset??item.end_time??item.endTime??item.end;
-  if(text==null||rawStart==null||rawEnd==null)return;
-  const start=parseGeminiTimestamp(rawStart),end=parseGeminiTimestamp(rawEnd);
-  const clean=String(text).trim();
-  if(!clean||!Number.isFinite(start)||!Number.isFinite(end)||end<=start)return;
-  const key=clean+"|"+start.toFixed(4)+"|"+end.toFixed(4);
-  if(seen.has(key))return;
-  seen.add(key);
-  words.push({text:clean,start,end,speaker:item.speaker||null});
- };
- const visit=(node)=>{
-  if(!node||typeof node!=="object")return;
-  if(Array.isArray(node)){for(const item of node)visit(item);return;}
-  // Official Gemini Interactions response: steps[].content[].annotations[].
-  if(node.type==="word_info")add(node);
-  if(Array.isArray(node.annotations)){
-   for(const annotation of node.annotations){
-    if(annotation?.type==="word_info")add(annotation);
-   }
-  }
-  // Tolerate SDK response wrappers that expose a words[] collection.
-  if(Array.isArray(node.words)){
-   for(const word of node.words)add(word);
-  }
-  // Recurse through content, steps, output and any future nested response envelopes.
-  for(const [key,value] of Object.entries(node)){
-   if(key==="annotations"||key==="words")continue;
-   if(value&&typeof value==="object")visit(value);
-  }
- };
- visit(interaction);
- return words.sort((a,b)=>a.start-b.start);
-}
-
 function getTranscriptionDiagnostics(raw){
  const typeCounts={};let stepCount=0,contentCount=0,annotationCount=0,wordInfoCount=0;
  const firstAnnotationKeys=[];
