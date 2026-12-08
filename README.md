@@ -124,6 +124,6 @@ The script uses GitHub CLI browser login (no PAT pasted into chat), pushes the `
 
 
 ## V2.0.4 transcription reliability and build checks
-- Gemini VERBATIM transcription explicitly enables `diarization_mode: speaker` alongside word timestamps, matching Google's dedicated transcription model example.
+- Gemini VERBATIM transcription requests automatic language detection and word-level timestamps without speaker diarization. This solo-vocal workflow avoids an unnecessary experimental feature.
 - The transcript fallback now reads text-type Interactions API content blocks only; it no longer recursively joins each `word_info` annotation a second time.
 - The macOS GitHub Actions build now runs the standalone word-timing parser test suite before packaging.
