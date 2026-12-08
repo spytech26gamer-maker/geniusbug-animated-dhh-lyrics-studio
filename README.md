@@ -119,3 +119,5 @@ The script uses GitHub CLI browser login (no PAT pasted into chat), pushes the `
 - Licence reminder: Mixkit Stock Video Free License permits YouTube/music videos and commercial projects. Restricted License is for personal, non-commercial projects only. Check the licence shown for every asset.
 
 - GitHub Actions runs a dedicated parser test against a documented Gemini `word_info` response fixture before building the Mac app.
+
+- Restored the missing `readGeminiWords` parser used by the transcription handler. It reads Gemini `word_info` annotations from `steps[].content[].annotations[]` and parses timestamp offsets such as `0.100s`; it does not create estimated timestamps.
