@@ -161,20 +161,34 @@ function readWords(obj,out=[],seen=new Set()){
  return out;
 }
 function getTranscriptionDiagnostics(raw){
- const typeCounts={};let stepCount=0,contentCount=0,annotationCount=0;
- const steps=Array.isArray(raw?.steps)?raw.steps:[];
- stepCount=steps.length;
- for(const step of steps){
-  for(const item of (Array.isArray(step?.content)?step.content:[])){
-   contentCount++;
-   for(const ann of (Array.isArray(item?.annotations)?item.annotations:[])){
-    annotationCount++;const type=String(ann?.type||"(missing type)");typeCounts[type]=(typeCounts[type]||0)+1;
+ const typeCounts={};let stepCount=0,contentCount=0,annotationCount=0,wordInfoCount=0;
+ const firstAnnotationKeys=[];
+ const visit=(node)=>{
+  if(!node||typeof node!=="object")return;
+  if(Array.isArray(node)){for(const value of node)visit(value);return;}
+  if(Array.isArray(node.content))contentCount++;
+  if(Array.isArray(node.annotations)){
+   for(const ann of node.annotations){
+    annotationCount++;
+    const type=String(ann?.type||"(missing type)");
+    typeCounts[type]=(typeCounts[type]||0)+1;
+    if(type==="word_info")wordInfoCount++;
+    if(firstAnnotationKeys.length<3&&ann&&typeof ann==="object")firstAnnotationKeys.push(Object.keys(ann));
    }
   }
- }
- return {status:raw?.status||"unknown",stepCount,contentCount,annotationCount,annotationTypes:typeCounts,
+  for(const [key,value] of Object.entries(node)){
+   if(key==="annotations")continue;
+   if(value&&typeof value==="object")visit(value);
+  }
+ };
+ stepCount=Array.isArray(raw?.steps)?raw.steps.length:0;
+ visit(raw);
+ return {
+  status:raw?.status||"unknown",stepCount,contentCount,annotationCount,wordInfoCount,
+  annotationTypes:typeCounts,firstAnnotationKeys,
   outputTextLength:String(raw?.output_text||raw?.outputText||"").length,
-  outputPreview:String(raw?.output_text||raw?.outputText||"").slice(0,240)};
+  outputPreview:String(raw?.output_text||raw?.outputText||"").slice(0,240)
+ };
 }
 function readText(obj,out=[]){if(!obj||typeof obj!=="object")return out;if(Array.isArray(obj)){obj.forEach(x=>readText(x,out));return out}if(typeof obj.text==="string")out.push(obj.text);for(const[k,v]of Object.entries(obj))if(k!=="text")readText(v,out);return out}
 ipcMain.handle("gemini:transcribe",async(_e,{audioPath})=>{
@@ -191,8 +205,9 @@ ipcMain.handle("gemini:transcribe",async(_e,{audioPath})=>{
    headers:{"Content-Type":"application/json","x-goog-api-key":key},
    body:JSON.stringify({
     model,
+    store:false,
     input:[{type:"audio",uri:file.uri,mime_type:file.mimeType||file.mime_type||"audio/mpeg"}],
-    generation_config:{transcription_config:{mode:{type:"verbatim",timestamp_granularities:["word"]}}}
+    generation_config:{transcription_config:{language_codes:[],mode:{type:"verbatim",timestamp_granularities:["word"]}}}
    })
   });
   let raw=await response.json();
@@ -216,8 +231,8 @@ ipcMain.handle("gemini:transcribe",async(_e,{audioPath})=>{
   const transcript=String(raw?.output_text||raw?.outputText||readText(raw).join("\n"));
   if(!words.length){
    const hint=diagnostics.annotationCount===0
-    ?"Gemini returned no word annotations. Confirm the selected model is gemini-3.5-transcribe, then retry with a short WAV/MP3 sample."
-    :"Gemini returned annotations, but none had valid word text and increasing start/end offsets.";
+    ?"Gemini returned no annotations. Check the model/API response diagnostics below; no timing is fabricated."
+    :"Gemini returned annotations, but none contained usable word text and increasing start/end offsets.";
    throw new Error(hint+" Response diagnostics: "+JSON.stringify(diagnostics));
   }
   emit("pipeline-progress",{stage:"Gemini",message:"Received "+words.length+" word-level timestamps.",percent:100});
