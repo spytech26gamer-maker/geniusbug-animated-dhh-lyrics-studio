@@ -1,7 +1,7 @@
 {
   "name": "geniusbug-animated-dhh-lyrics-studio",
-  "version": "2.0.3",
-  "description": "DHH lyric video studio with Gemini word sync, Dinoctor production, Pixabay and Mixkit footage",
+  "version": "2.0.4",
+  "description": "DHH lyric video studio with Gemini word sync, Dinoctor production, Pixabay and Mixkit stock footage",
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
