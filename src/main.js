@@ -243,7 +243,7 @@ ipcMain.handle("gemini:transcribe",async(_e,{audioPath})=>{
     model,
     store:false,
     input:[{type:"audio",uri:file.uri,mime_type:file.mimeType||file.mime_type||"audio/mpeg"}],
-    generation_config:{transcription_config:{language_codes:[],mode:{type:"verbatim",diarization_mode:"speaker",timestamp_granularities:["word"]}}}
+    generation_config:{transcription_config:{language_codes:[],mode:{type:"verbatim",timestamp_granularities:["word"]}}}
    })
   });
   let raw=await response.json();
