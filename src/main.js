@@ -12,7 +12,7 @@ function createWindow(){win=new BrowserWindow({width:1480,height:960,minWidth:11
 app.whenReady().then(()=>{ensureDirs();createWindow();app.on("activate",()=>{if(BrowserWindow.getAllWindows().length===0)createWindow()})});
 app.on("window-all-closed",()=>{if(process.platform!=="darwin")app.quit()});app.on("before-quit",async()=>{try{if(mcpTransport)await mcpTransport.close()}catch{}});
 ipcMain.handle("app:info",()=>({version:app.getVersion(),arch:process.arch,platform:process.platform,packaged:app.isPackaged}));
-ipcMain.handle("settings:get",()=>{const s=readSettings();return{geminiConfigured:!!s.geminiKey,pexelsConfigured:!!s.pexelsKey,geminiModel:s.geminiModel||"gemini-3.5-transcribe"}});ipcMain.handle("settings:save",(_e,v)=>writeSettings(v));
+ipcMain.handle("settings:get",()=>{const s=readSettings();return{geminiConfigured:!!s.geminiKey,pexelsConfigured:!!s.pexelsKey,pixabayConfigured:!!s.pixabayKey,geminiModel:s.geminiModel||"gemini-3.5-transcribe"}});ipcMain.handle("settings:save",(_e,v)=>writeSettings(v));
 const RELEASES_API="https://api.github.com/repos/spytech26gamer-maker/geniusbug-animated-dhh-lyrics-studio/releases/latest";
 let availableUpdate=null, stagedUpdate=null, updateBusy=false;
 function versionParts(v){return String(v||"").replace(/^v/,'').split(/[.+-]/).slice(0,3).map(x=>parseInt(x,10)||0)}
@@ -142,21 +142,21 @@ function parseGeminiOffset(value){
 function readWords(obj,out=[],seen=new Set()){
  if(!obj||typeof obj!=="object")return out;
  if(Array.isArray(obj)){for(const x of obj)readWords(x,out,seen);return out;}
- const t=obj.text??obj.word??obj.token??obj.content;
+ const t=obj.text??obj.word??obj.token??(typeof obj.content==="string"?obj.content:undefined);
  const rawStart=obj.start_offset??obj.startOffset??obj.start_time??obj.startTime??obj.start;
  const rawEnd=obj.end_offset??obj.endOffset??obj.end_time??obj.endTime??obj.end;
  if(t!=null&&rawStart!=null&&rawEnd!=null){
-  const start=parseGeminiOffset(rawStart),end=parseGeminiOffset(rawEnd);
-  const word=String(t).trim();
+  const start=parseGeminiOffset(rawStart),end=parseGeminiOffset(rawEnd),word=String(t).trim();
   if(word&&Number.isFinite(start)&&Number.isFinite(end)&&end>start){
    const key=word+"|"+start.toFixed(4)+"|"+end.toFixed(4);
    if(!seen.has(key)){seen.add(key);out.push({text:word,start,end,speaker:obj.speaker||null});}
   }
  }
- // Walk the response tree. The documented structure is interaction.steps[].content[].annotations[].
+ // Annotation objects are nested below steps[].content[].annotations[]. Do not skip object-valued content.
+ const scalarKeys=new Set(["text","word","token","start_offset","startOffset","start_time","startTime","start","end_offset","endOffset","end_time","endTime","end","speaker","start_index","end_index"]);
  for(const [key,value] of Object.entries(obj)){
-  if(["text","word","token","content","start_offset","startOffset","start_time","startTime","start","end_offset","endOffset","end_time","endTime","end","speaker","start_index","end_index"].includes(key))continue;
-  readWords(value,out,seen);
+  if(scalarKeys.has(key))continue;
+  if(value&&typeof value==="object")readWords(value,out,seen);
  }
  return out;
 }
@@ -228,6 +228,83 @@ ipcMain.handle("gemini:transcribe",async(_e,{audioPath})=>{
 });
 ipcMain.handle("pexels:search",async(_e,{query,orientation="portrait"})=>{const key=readSettings().pexelsKey;if(!key)throw new Error("Save an existing Pexels API key in Settings, or import local stock footage.");const u=new URL("https://api.pexels.com/v1/videos/search");u.searchParams.set("query",query);u.searchParams.set("orientation",orientation);u.searchParams.set("per_page","12");const r=await fetch(u,{headers:{Authorization:key}});if(!r.ok)throw new Error("Pexels search failed: "+r.status);const j=await r.json();return(j.videos||[]).map(v=>{const f=(v.video_files||[]).filter(x=>x.file_type==="video/mp4"&&x.link).sort((a,b)=>b.width*b.height-a.width*a.height);const best=f.find(x=>x.width>=720)||f[0];return{id:v.id,url:v.url,credit:`Video by ${v.user?.name||"Pexels creator"} on Pexels`,creditUrl:v.url,photographerUrl:v.user?.url||"",preview:v.video_pictures?.[0]?.picture||"",duration:v.duration,width:best?.width,height:best?.height,downloadUrl:best?.link}}).filter(x=>x.downloadUrl)});
 ipcMain.handle("pexels:download",async(_e,v)=>{if(!v.downloadUrl?.startsWith("https://"))throw new Error("Invalid footage URL.");const r=await fetch(v.downloadUrl);if(!r.ok)throw new Error("Download failed: "+r.status);const buf=Buffer.from(await r.arrayBuffer()),out=path.join(assetDir(),`pexels-${v.id}-${Date.now()}.mp4`);fs.writeFileSync(out,buf);return{id:path.basename(out),name:`Pexels clip ${v.id}`,path:out,size:buf.length,type:"video",credit:v.credit,creditUrl:v.creditUrl,photographerUrl:v.photographerUrl}});
+
+// Pixabay official video search. User searches are cached for 24 hours as required by its API terms.
+const pixabayCachePath=()=>path.join(dir(),"pixabay-video-search-cache.json");
+const PIXABAY_CACHE_TTL=24*60*60*1000;
+function readPixabayCache(){try{return JSON.parse(fs.readFileSync(pixabayCachePath(),"utf8"))||{};}catch{return {};}}
+function writePixabayCache(cache){ensureDirs();const tmp=pixabayCachePath()+".tmp";fs.writeFileSync(tmp,JSON.stringify(cache),{mode:0o600});fs.renameSync(tmp,pixabayCachePath());}
+ipcMain.handle("pixabay:search",async(_e,{query,orientation="all"}={})=>{
+ const key=readSettings().pixabayKey;
+ if(!key)throw new Error("Add your Pixabay API key in Settings first. Pixabay search requires an API key.");
+ const q=String(query||"").trim().slice(0,100);
+ if(!q)throw new Error("Enter a search term.");
+ if(!["all","vertical","horizontal"].includes(orientation))orientation="all";
+ const cache=readPixabayCache(),cacheKey=JSON.stringify({q:q.toLowerCase(),orientation}),cached=cache[cacheKey];
+ if(cached&&Date.now()-cached.savedAt<PIXABAY_CACHE_TTL)return {...cached.payload,cached:true};
+ const url=new URL("https://pixabay.com/api/videos/");
+ url.searchParams.set("key",key);url.searchParams.set("q",q);url.searchParams.set("video_type","film");
+ url.searchParams.set("per_page","20");url.searchParams.set("page","1");url.searchParams.set("order","popular");url.searchParams.set("safesearch","true");
+ const response=await fetch(url,{headers:{"Accept":"application/json"}});
+ if(!response.ok){
+  const body=(await response.text()).slice(0,300);
+  if(response.status===429)throw new Error("Pixabay API rate limit reached. Searches are cached for 24 hours; try again later.");
+  throw new Error("Pixabay search failed ("+response.status+"): "+body);
+ }
+ const data=await response.json();
+ let hits=(data.hits||[]).map(v=>{
+  const variants=v.videos||{};
+  const choice=(variants.large&&variants.large.url?variants.large:null)||(variants.medium&&variants.medium.url?variants.medium:null)||(variants.small&&variants.small.url?variants.small:null);
+  if(!choice)return null;
+  return {id:String(v.id),title:String(v.tags||("Pixabay video "+v.id)),duration:Number(v.duration||0),
+   width:Number(choice.width||0),height:Number(choice.height||0),
+   preview:choice.thumbnail||variants.medium?.thumbnail||variants.small?.thumbnail||"",
+   downloadUrl:choice.url,sourceUrl:v.pageURL||("https://pixabay.com/videos/id-"+v.id+"/"),
+   creator:String(v.user||"Pixabay contributor"),credit:"Video by "+(v.user||"Pixabay contributor")+" on Pixabay",
+   source:"Pixabay",license:"Pixabay Content License"};
+ }).filter(Boolean);
+ if(orientation==="vertical")hits=hits.filter(v=>v.height>v.width);
+ if(orientation==="horizontal")hits=hits.filter(v=>v.width>=v.height);
+ const payload={results:hits,total:Number(data.totalHits||0),source:"Pixabay",cached:false};
+ cache[cacheKey]={savedAt:Date.now(),payload};
+ for(const [k,v] of Object.entries(cache))if(!v?.savedAt||Date.now()-v.savedAt>=PIXABAY_CACHE_TTL)delete cache[k];
+ writePixabayCache(cache);
+ return payload;
+});
+ipcMain.handle("pixabay:download",async(_e,v)=>{
+ let url;try{url=new URL(String(v?.downloadUrl||""));}catch{throw new Error("Invalid Pixabay video URL.");}
+ if(url.protocol!=="https:"||url.hostname!=="cdn.pixabay.com"||!url.pathname.includes("/video/"))throw new Error("Refusing to download from an untrusted video host.");
+ const response=await fetch(url);
+ if(!response.ok)throw new Error("Pixabay video download failed ("+response.status+").");
+ const declared=Number(response.headers.get("content-length")||0);
+ if(declared>300*1024*1024)throw new Error("This clip exceeds the 300 MB import limit.");
+ const bytes=Buffer.from(await response.arrayBuffer());
+ if(bytes.length>300*1024*1024)throw new Error("This clip exceeds the 300 MB import limit.");
+ if(bytes.length<1024)throw new Error("Pixabay returned an unexpectedly small file.");
+ ensureDirs();
+ const safeId=String(v.id||Date.now()).replace(/[^\w-]/g,"");
+ const out=path.join(assetDir(),"pixabay-"+safeId+"-"+Date.now()+".mp4");
+ fs.writeFileSync(out,bytes,{mode:0o600});
+ return {id:path.basename(out),name:"Pixabay · "+String(v.title||v.id||"stock clip").slice(0,90),
+  path:out,size:bytes.length,type:"video",credit:v.credit||"Pixabay contributor",
+  creditUrl:v.sourceUrl||"https://pixabay.com/videos/",source:"Pixabay",license:"Pixabay Content License"};
+});
+const MIXKIT_CATEGORIES={
+ all:"https://mixkit.co/free-stock-video/",
+ vertical:"https://mixkit.co/free-vertical-videos/",
+ city:"https://mixkit.co/free-stock-video/city/",
+ night:"https://mixkit.co/free-stock-video/night/",
+ fire:"https://mixkit.co/free-stock-video/fire/",
+ space:"https://mixkit.co/free-stock-video/space/",
+ party:"https://mixkit.co/free-stock-video/party/",
+ music:"https://mixkit.co/free-stock-video/music/"
+};
+ipcMain.handle("mixkit:open-category",async(_e,category)=>{
+ const url=MIXKIT_CATEGORIES[String(category||"all").toLowerCase()];
+ if(!url)throw new Error("Unknown Mixkit category.");
+ await shell.openExternal(url);
+ return {ok:true,url};
+});
 
 async function ensureDinoctor(){if(mcpClient)return mcpClient;emit("pipeline-progress",{stage:"Dinoctor",message:"Starting official Dinoctor MCP bridge…",percent:4});const{Client}=await import("@modelcontextprotocol/sdk/client/index.js");const{StdioClientTransport}=await import("@modelcontextprotocol/sdk/client/stdio.js");mcpTransport=new StdioClientTransport({command:"npx",args:["-y","dinoctor-mcp"],env:{...process.env}});mcpClient=new Client({name:"geniusbug-lyrics-studio",version:app.getVersion()},{capabilities:{}});try{await mcpClient.connect(mcpTransport);const t=await mcpClient.listTools();mcpTools=new Set((t.tools||[]).map(x=>x.name));return mcpClient}catch(e){mcpClient=null;mcpTransport=null;throw new Error("Dinoctor MCP connection failed. Install Dinoctor and confirm npx works in Terminal. "+e.message)}}
 function parseTool(r){if(r?.isError)throw new Error((r.content||[]).map(x=>x.text||"").join("\n")||"Dinoctor tool error");if(r?.structuredContent)return r.structuredContent;const t=(r?.content||[]).filter(x=>x.type==="text").map(x=>x.text);if(t.length===1){try{return JSON.parse(t[0])}catch{return t[0]}}return t.join("\n")}
