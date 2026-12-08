@@ -113,7 +113,9 @@ The script uses GitHub CLI browser login (no PAT pasted into chat), pushes the `
 
 
 ## V2.0.3 release notes
-- Gemini word-level sync: automatic language detection is enabled and the request asks for word timestamps plus speaker annotations in VERBATIM mode. The parser walks nested Interactions API step/content/annotation objects and parses offsets such as "0.4s". If Gemini returns no usable word_info annotations, the app reports diagnostics rather than fabricating timings.
+- Gemini word-level sync: automatic language detection is enabled and the request asks for word timestamps in VERBATIM mode. The parser is an isolated, tested module that walks nested Interactions API step/content/annotation objects and parses offsets such as "0.4s". It does not enable speaker diarization for this solo-vocal workflow. If Gemini returns no usable word_info annotations, the app reports diagnostics rather than fabricating timings.
 - Pixabay: search the official video API in Footage & Assets, see contributor/source attribution, and download selected clips directly into the project media bin. Identical searches are cached locally for 24 hours as required by the API policy.
 - Mixkit: open official categories for all videos, vertical, city, night, fire, space, party and music. Download selected video clips from Mixkit and import them into Studio; the app does not scrape Mixkit.
 - Licence reminder: Mixkit Stock Video Free License permits YouTube/music videos and commercial projects. Restricted License is for personal, non-commercial projects only. Check the licence shown for every asset.
+
+- GitHub Actions runs a dedicated parser test against a documented Gemini `word_info` response fixture before building the Mac app.
