@@ -126,31 +126,55 @@ async function uploadGeminiFile(p,key){
  if(file.state&&file.state!=="ACTIVE")throw new Error("Gemini audio file is still processing. Try the timestamp pass again in a moment.");
  return file;
 }
-function readWords(obj,out=[]){
- if(!obj||typeof obj!=="object")return out;
- if(Array.isArray(obj)){for(const x of obj)readWords(x,out);return out;}
- const numberSeconds=x=>{
-   if(typeof x==="number")return x;
-   if(typeof x==="string")return parseFloat(x);
-   if(x&&typeof x==="object"&&x.seconds!=null)return Number(x.seconds)+Number(x.nanos||0)/1e9;
-   return NaN;
- };
- const push=(w)=>{
-   const t=w.word||w.text||w.token||w.content;
-   const s=w.start_offset??w.startOffset??w.start_time??w.startTime??w.start;
-   const e=w.end_offset??w.endOffset??w.end_time??w.endTime??w.end;
-   if(t!=null&&s!=null&&e!=null)out.push({text:String(t),start:numberSeconds(s),end:numberSeconds(e)});
- };
- // Gemini 3.5 Transcribe REST returns annotations with type "word_info" inside
- // steps[].content[].annotations[]. It may also return audio_transcription.words[].
- if(obj.type==="word_info")push(obj);
- if(Array.isArray(obj.words))for(const w of obj.words)push(w);
- if(Array.isArray(obj.annotations))for(const a of obj.annotations)if(a?.type==="word_info")push(a);
- for(const[k,v]of Object.entries(obj)){
-   if(k==="words"||k==="annotations")continue;
-   readWords(v,out);
+function parseGeminiOffset(value){
+ if(typeof value==="number")return value;
+ if(value&&typeof value==="object"&&value.seconds!=null)return Number(value.seconds)+Number(value.nanos||0)/1e9;
+ const s=String(value??"").trim();
+ if(!s)return NaN;
+ if(/^\d+(?:\.\d+)?s$/i.test(s))return Number(s.slice(0,-1));
+ if(/^\d+(?:\.\d+)?$/.test(s))return Number(s);
+ if(/^\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?$/.test(s)){
+  const p=s.split(":").map(Number);
+  return p.length===3?p[0]*3600+p[1]*60+p[2]:p[0]*60+p[1];
  }
- return out.filter(w=>Number.isFinite(w.start)&&Number.isFinite(w.end)&&w.end>w.start);
+ return NaN;
+}
+function readWords(obj,out=[],seen=new Set()){
+ if(!obj||typeof obj!=="object")return out;
+ if(Array.isArray(obj)){for(const x of obj)readWords(x,out,seen);return out;}
+ const t=obj.text??obj.word??obj.token??obj.content;
+ const rawStart=obj.start_offset??obj.startOffset??obj.start_time??obj.startTime??obj.start;
+ const rawEnd=obj.end_offset??obj.endOffset??obj.end_time??obj.endTime??obj.end;
+ if(t!=null&&rawStart!=null&&rawEnd!=null){
+  const start=parseGeminiOffset(rawStart),end=parseGeminiOffset(rawEnd);
+  const word=String(t).trim();
+  if(word&&Number.isFinite(start)&&Number.isFinite(end)&&end>start){
+   const key=word+"|"+start.toFixed(4)+"|"+end.toFixed(4);
+   if(!seen.has(key)){seen.add(key);out.push({text:word,start,end,speaker:obj.speaker||null});}
+  }
+ }
+ // Walk the response tree. The documented structure is interaction.steps[].content[].annotations[].
+ for(const [key,value] of Object.entries(obj)){
+  if(["text","word","token","content","start_offset","startOffset","start_time","startTime","start","end_offset","endOffset","end_time","endTime","end","speaker","start_index","end_index"].includes(key))continue;
+  readWords(value,out,seen);
+ }
+ return out;
+}
+function getTranscriptionDiagnostics(raw){
+ const typeCounts={};let stepCount=0,contentCount=0,annotationCount=0;
+ const steps=Array.isArray(raw?.steps)?raw.steps:[];
+ stepCount=steps.length;
+ for(const step of steps){
+  for(const item of (Array.isArray(step?.content)?step.content:[])){
+   contentCount++;
+   for(const ann of (Array.isArray(item?.annotations)?item.annotations:[])){
+    annotationCount++;const type=String(ann?.type||"(missing type)");typeCounts[type]=(typeCounts[type]||0)+1;
+   }
+  }
+ }
+ return {status:raw?.status||"unknown",stepCount,contentCount,annotationCount,annotationTypes:typeCounts,
+  outputTextLength:String(raw?.output_text||raw?.outputText||"").length,
+  outputPreview:String(raw?.output_text||raw?.outputText||"").slice(0,240)};
 }
 function readText(obj,out=[]){if(!obj||typeof obj!=="object")return out;if(Array.isArray(obj)){obj.forEach(x=>readText(x,out));return out}if(typeof obj.text==="string")out.push(obj.text);for(const[k,v]of Object.entries(obj))if(k!=="text")readText(v,out);return out}
 ipcMain.handle("gemini:transcribe",async(_e,{audioPath})=>{
@@ -160,27 +184,46 @@ ipcMain.handle("gemini:transcribe",async(_e,{audioPath})=>{
  emit("pipeline-progress",{stage:"Gemini",message:"Uploading audio to Gemini…",percent:8});
  const file=await uploadGeminiFile(audioPath,key);
  try{
-   emit("pipeline-progress",{stage:"Gemini",message:"Requesting word-level timestamps…",percent:35});
-   const model=readSettings().geminiModel||"gemini-3.5-transcribe";
-   const response=await fetch("https://generativelanguage.googleapis.com/v1beta/interactions",{
-     method:"POST",
-     headers:{"Content-Type":"application/json","x-goog-api-key":key},
-     body:JSON.stringify({
-       model,
-       input:[{type:"audio",uri:file.uri,mime_type:file.mimeType||"audio/mpeg"}],
-       generation_config:{transcription_config:{mode:{type:"verbatim",timestamp_granularities:["word"]}}}
-     })
-   });
-   const raw=await response.json();
-   if(!response.ok)throw new Error(`Gemini transcription failed (${response.status}): ${raw.error?.message||JSON.stringify(raw).slice(0,600)}`);
-   const words=readWords(raw).sort((a,b)=>a.start-b.start);
-   const transcript=readText(raw).join("\n");
-   if(!words.length)throw new Error("Gemini returned a transcript but no parseable word_info timestamps. No timing was fabricated. Try a shorter WAV/MP3 or retry later.");
-   emit("pipeline-progress",{stage:"Gemini",message:"Word timestamp pass complete.",percent:100});
-   return{model,words,transcript,rawPreview:JSON.stringify(raw).slice(0,1200),timestampGranularity:"word"};
+  emit("pipeline-progress",{stage:"Gemini",message:"Requesting word-level timestamps…",percent:35});
+  const model=readSettings().geminiModel||"gemini-3.5-transcribe";
+  let response=await fetch("https://generativelanguage.googleapis.com/v1beta/interactions",{
+   method:"POST",
+   headers:{"Content-Type":"application/json","x-goog-api-key":key},
+   body:JSON.stringify({
+    model,
+    input:[{type:"audio",uri:file.uri,mime_type:file.mimeType||file.mime_type||"audio/mpeg"}],
+    generation_config:{transcription_config:{mode:{type:"verbatim",timestamp_granularities:["word"]}}}
+   })
+  });
+  let raw=await response.json();
+  if(!response.ok)throw new Error("Gemini transcription failed ("+response.status+"): "+(raw.error?.message||JSON.stringify(raw).slice(0,700)));
+  if(raw?.status==="in_progress"&&raw?.id){
+   for(let n=0;n<60&&raw.status==="in_progress";n++){
+    await new Promise(resolve=>setTimeout(resolve,2000));
+    const poll=await fetch("https://generativelanguage.googleapis.com/v1beta/interactions/"+encodeURIComponent(raw.id),{
+     headers:{"x-goog-api-key":key,"Accept":"application/json"}
+    });
+    const pollRaw=await poll.json();
+    if(!poll.ok)throw new Error("Gemini timestamp job polling failed ("+poll.status+"): "+(pollRaw.error?.message||JSON.stringify(pollRaw).slice(0,500)));
+    raw=pollRaw;
+   }
+  }
+  const diagnostics=getTranscriptionDiagnostics(raw);
+  if(raw?.status==="failed"||raw?.status==="cancelled"||raw?.status==="incomplete"){
+   throw new Error("Gemini transcription status: "+raw.status+". "+(raw?.error?.message||"The service returned an incomplete result.")+" Diagnostic: "+JSON.stringify(diagnostics));
+  }
+  const words=readWords(raw).sort((a,b)=>a.start-b.start);
+  const transcript=String(raw?.output_text||raw?.outputText||readText(raw).join("\n"));
+  if(!words.length){
+   const hint=diagnostics.annotationCount===0
+    ?"Gemini returned no word annotations. Confirm the selected model is gemini-3.5-transcribe, then retry with a short WAV/MP3 sample."
+    :"Gemini returned annotations, but none had valid word text and increasing start/end offsets.";
+   throw new Error(hint+" Response diagnostics: "+JSON.stringify(diagnostics));
+  }
+  emit("pipeline-progress",{stage:"Gemini",message:"Received "+words.length+" word-level timestamps.",percent:100});
+  return {model,words,transcript,wordLevel:true,timestampGranularity:"word",diagnostics};
  }finally{
-   // Files API temporary uploads are removed after transcription instead of being left in the user's cloud file list.
-   if(file.name)fetch(`https://generativelanguage.googleapis.com/v1beta/${file.name}?key=${encodeURIComponent(key)}`,{method:"DELETE"}).catch(()=>{});
+  if(file.name)fetch("https://generativelanguage.googleapis.com/v1beta/"+file.name+"?key="+encodeURIComponent(key),{method:"DELETE"}).catch(()=>{});
  }
 });
 ipcMain.handle("pexels:search",async(_e,{query,orientation="portrait"})=>{const key=readSettings().pexelsKey;if(!key)throw new Error("Save an existing Pexels API key in Settings, or import local stock footage.");const u=new URL("https://api.pexels.com/v1/videos/search");u.searchParams.set("query",query);u.searchParams.set("orientation",orientation);u.searchParams.set("per_page","12");const r=await fetch(u,{headers:{Authorization:key}});if(!r.ok)throw new Error("Pexels search failed: "+r.status);const j=await r.json();return(j.videos||[]).map(v=>{const f=(v.video_files||[]).filter(x=>x.file_type==="video/mp4"&&x.link).sort((a,b)=>b.width*b.height-a.width*a.height);const best=f.find(x=>x.width>=720)||f[0];return{id:v.id,url:v.url,credit:`Video by ${v.user?.name||"Pexels creator"} on Pexels`,creditUrl:v.url,photographerUrl:v.user?.url||"",preview:v.video_pictures?.[0]?.picture||"",duration:v.duration,width:best?.width,height:best?.height,downloadUrl:best?.link}}).filter(x=>x.downloadUrl)});
