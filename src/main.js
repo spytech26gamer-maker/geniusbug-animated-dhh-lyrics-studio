@@ -216,6 +216,17 @@ function getTranscriptionDiagnostics(raw){
  };
 }
 function readText(obj,out=[]){if(!obj||typeof obj!=="object")return out;if(Array.isArray(obj)){obj.forEach(x=>readText(x,out));return out}if(typeof obj.text==="string")out.push(obj.text);for(const[k,v]of Object.entries(obj))if(k!=="text")readText(v,out);return out}
+function readGeminiTranscript(raw){
+ if(typeof raw?.output_text==="string"&&raw.output_text.trim())return raw.output_text.trim();
+ if(typeof raw?.outputText==="string"&&raw.outputText.trim())return raw.outputText.trim();
+ const blocks=[];
+ for(const step of (Array.isArray(raw?.steps)?raw.steps:[])){
+  for(const content of (Array.isArray(step?.content)?step.content:[])){
+   if(content?.type==="text"&&typeof content.text==="string"&&content.text.trim())blocks.push(content.text.trim());
+  }
+ }
+ return blocks.join("\\n");
+}
 ipcMain.handle("gemini:transcribe",async(_e,{audioPath})=>{
  const key=readSettings().geminiKey;
  if(!key)throw new Error("Add a Gemini API key in Settings.");
@@ -232,7 +243,7 @@ ipcMain.handle("gemini:transcribe",async(_e,{audioPath})=>{
     model,
     store:false,
     input:[{type:"audio",uri:file.uri,mime_type:file.mimeType||file.mime_type||"audio/mpeg"}],
-    generation_config:{transcription_config:{language_codes:[],mode:{type:"verbatim",timestamp_granularities:["word"]}}}
+    generation_config:{transcription_config:{language_codes:[],mode:{type:"verbatim",diarization_mode:"speaker",timestamp_granularities:["word"]}}}
    })
   });
   let raw=await response.json();
@@ -253,7 +264,7 @@ ipcMain.handle("gemini:transcribe",async(_e,{audioPath})=>{
    throw new Error("Gemini transcription status: "+raw.status+". "+(raw?.error?.message||"The service returned an incomplete result.")+" Diagnostic: "+JSON.stringify(diagnostics));
   }
   const words=readGeminiWords(raw);
-  const transcript=String(raw?.output_text||raw?.outputText||readText(raw).join("\n"));
+  const transcript=readGeminiTranscript(raw);
   if(!words.length){
    const hint=diagnostics.annotationCount===0
     ?"Gemini returned no annotations. Check the model/API response diagnostics below; no timing is fabricated."
