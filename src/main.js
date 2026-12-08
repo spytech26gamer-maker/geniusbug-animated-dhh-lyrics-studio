@@ -2,6 +2,7 @@ const {app,BrowserWindow,ipcMain,dialog,safeStorage,shell}=require("electron");
 const path=require("path"),fs=require("fs"),os=require("os");
 const {spawn}=require("child_process");
 const crypto=require("crypto");
+const {readGeminiWords}=require("./word-timing");
 let win,mcpClient,mcpTransport,mcpTools=new Set();
 const dir=()=>app.getPath("userData"), settingsPath=()=>path.join(dir(),"settings.secure.json"), projectDir=()=>path.join(dir(),"projects"), assetDir=()=>path.join(dir(),"assets");
 function emit(channel,payload){if(win&&!win.isDestroyed())win.webContents.send(channel,payload)}
@@ -126,40 +127,6 @@ async function uploadGeminiFile(p,key){
  if(file.state&&file.state!=="ACTIVE")throw new Error("Gemini audio file is still processing. Try the timestamp pass again in a moment.");
  return file;
 }
-function parseGeminiOffset(value){
- if(typeof value==="number")return value;
- if(value&&typeof value==="object"&&value.seconds!=null)return Number(value.seconds)+Number(value.nanos||0)/1e9;
- const s=String(value??"").trim();
- if(!s)return NaN;
- if(/^\d+(?:\.\d+)?s$/i.test(s))return Number(s.slice(0,-1));
- if(/^\d+(?:\.\d+)?$/.test(s))return Number(s);
- if(/^\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?$/.test(s)){
-  const p=s.split(":").map(Number);
-  return p.length===3?p[0]*3600+p[1]*60+p[2]:p[0]*60+p[1];
- }
- return NaN;
-}
-function readWords(obj,out=[],seen=new Set()){
- if(!obj||typeof obj!=="object")return out;
- if(Array.isArray(obj)){for(const x of obj)readWords(x,out,seen);return out;}
- const t=obj.text??obj.word??obj.token??(typeof obj.content==="string"?obj.content:undefined);
- const rawStart=obj.start_offset??obj.startOffset??obj.start_time??obj.startTime??obj.start;
- const rawEnd=obj.end_offset??obj.endOffset??obj.end_time??obj.endTime??obj.end;
- if(t!=null&&rawStart!=null&&rawEnd!=null){
-  const start=parseGeminiOffset(rawStart),end=parseGeminiOffset(rawEnd),word=String(t).trim();
-  if(word&&Number.isFinite(start)&&Number.isFinite(end)&&end>start){
-   const key=word+"|"+start.toFixed(4)+"|"+end.toFixed(4);
-   if(!seen.has(key)){seen.add(key);out.push({text:word,start,end,speaker:obj.speaker||null});}
-  }
- }
- // Annotation objects are nested below steps[].content[].annotations[]. Do not skip object-valued content.
- const scalarKeys=new Set(["text","word","token","start_offset","startOffset","start_time","startTime","start","end_offset","endOffset","end_time","endTime","end","speaker","start_index","end_index"]);
- for(const [key,value] of Object.entries(obj)){
-  if(scalarKeys.has(key))continue;
-  if(value&&typeof value==="object")readWords(value,out,seen);
- }
- return out;
-}
 function getTranscriptionDiagnostics(raw){
  const typeCounts={};let stepCount=0,contentCount=0,annotationCount=0,wordInfoCount=0;
  const firstAnnotationKeys=[];
@@ -207,7 +174,7 @@ ipcMain.handle("gemini:transcribe",async(_e,{audioPath})=>{
     model,
     store:false,
     input:[{type:"audio",uri:file.uri,mime_type:file.mimeType||file.mime_type||"audio/mpeg"}],
-    generation_config:{transcription_config:{language_codes:[],mode:{type:"verbatim",diarization_mode:"speaker",timestamp_granularities:["word"]}}}
+    generation_config:{transcription_config:{language_codes:[],mode:{type:"verbatim",timestamp_granularities:["word"]}}}
    })
   });
   let raw=await response.json();
@@ -227,7 +194,7 @@ ipcMain.handle("gemini:transcribe",async(_e,{audioPath})=>{
   if(raw?.status==="failed"||raw?.status==="cancelled"||raw?.status==="incomplete"){
    throw new Error("Gemini transcription status: "+raw.status+". "+(raw?.error?.message||"The service returned an incomplete result.")+" Diagnostic: "+JSON.stringify(diagnostics));
   }
-  const words=readWords(raw).sort((a,b)=>a.start-b.start);
+  const words=readGeminiWords(raw);
   const transcript=String(raw?.output_text||raw?.outputText||readText(raw).join("\n"));
   if(!words.length){
    const hint=diagnostics.annotationCount===0
