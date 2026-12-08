@@ -32,6 +32,9 @@ jobs:
           node --check src/main.js
           node --check src/preload.js
           node --check src/renderer.js
+      - name: Test Gemini word timestamp parser
+        run: npm run test:timing
+
 
       - name: Build unsigned Apple Silicon app and DMG
         run: npm run dist:mac -- --publish never
