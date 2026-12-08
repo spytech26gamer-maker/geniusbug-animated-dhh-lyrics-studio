@@ -12,11 +12,15 @@ function parseGeminiOffset(value) {
   if (!s) return NaN;
   if (/^\d+(?:\.\d+)?s$/i.test(s)) return Number(s.slice(0, -1));
   if (/^\d+(?:\.\d+)?$/.test(s)) return Number(s);
-  if (/^\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?$/.test(s)) {
-    const parts = s.split(":").map(Number);
-    return parts.length === 3
-      ? parts[0] * 3600 + parts[1] * 60 + parts[2]
-      : parts[0] * 60 + parts[1];
+  const clock = s.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\.(\d+))?$/);
+  if (clock) {
+    const first = Number(clock[1]);
+    const second = Number(clock[2]);
+    const third = clock[3] == null ? 0 : Number(clock[3]);
+    const fraction = clock[4] == null ? 0 : Number("0." + clock[4]);
+    return clock[3] == null
+      ? first * 60 + second + fraction
+      : first * 3600 + second * 60 + third + fraction;
   }
   return NaN;
 }
