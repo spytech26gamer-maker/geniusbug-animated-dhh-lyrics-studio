@@ -3,3 +3,14 @@
 @media(max-width:1200px){.rail{width:200px}.main{padding:22px 20px}.pipeline-grid{grid-template-columns:repeat(3,1fr)}.stock-grid,.asset-grid{grid-template-columns:repeat(3,1fr)}.scene-card{grid-template-columns:45px minmax(130px,1fr) 1fr 120px}.hero-orbit{margin-right:0}}
 
 .time-edit{min-width:0;width:100%;background:#0b0d13;border:1px solid #323846;border-radius:5px;color:#bfc8d4;padding:5px 4px;font:9px 'DM Mono'}.accept-word{display:inline-block;margin-left:5px;border:1px solid #58633e;border-radius:4px;background:#252d1f;color:#c7ff48;padding:3px 5px;font:8px Manrope;cursor:pointer}.table-head,.word-row{grid-template-columns:1.35fr .85fr .85fr 1fr}
+
+.provider-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;margin:0 0 13px}
+.provider-heading h3{font-size:15px;margin:5px 0 0}
+.provider-heading p{max-width:760px;line-height:1.55;margin:6px 0 0}
+.mixkit-panel{margin-top:13px}
+.mixkit-chips{display:flex;flex-wrap:wrap;gap:8px;margin:13px 0 8px}
+.provider-chip{border:1px solid #3a414e;border-radius:7px;background:#1a1e27;color:#dce1e8;padding:9px 11px;font:600 10px Manrope;cursor:pointer}
+.provider-chip:hover{border-color:var(--acid);color:var(--acid)}
+.stock-source-link{display:inline-block;color:var(--acid);font-size:9px;text-decoration:none;margin-top:6px}
+.stock-cache-note{grid-column:1/-1;font:9px 'DM Mono';color:#a9bb83;background:#1a2118;border:1px solid #38472a;border-radius:6px;padding:8px 10px}
+.stock-credit b{color:var(--acid)}
