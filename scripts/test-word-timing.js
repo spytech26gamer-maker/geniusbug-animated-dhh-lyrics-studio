@@ -4,6 +4,7 @@ const { parseGeminiOffset, readGeminiWords } = require("../src/word-timing");
 
 assert.equal(parseGeminiOffset("0.42s"), 0.42);
 assert.equal(parseGeminiOffset("01:02.5"), 62.5);
+assert.equal(parseGeminiOffset("00:01:02.5"), 62.5);
 assert.equal(parseGeminiOffset({seconds: 2, nanos: 500000000}), 2.5);
 assert.ok(Number.isNaN(parseGeminiOffset("not-a-time")));
 
