@@ -32,6 +32,8 @@ jobs:
           node --check src/main.js
           node --check src/preload.js
           node --check src/renderer.js
+          node --check src/word-timing.js
+          npm run test:timing
       - name: Test Gemini word timestamp parser
         run: npm run test:timing
 
